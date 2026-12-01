@@ -13,9 +13,11 @@ jobs:
       - name: Patch arboard for iOS
         run: |
           cargo fetch --locked
-          ARBOARD_DIR=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -maxdepth 2 -type d -name 'arboard-*' | head -n 1)
+          ARBOARD_CRATE=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/cache" -maxdepth 2 -type f -name 'arboard-*.crate' | head -n 1)
+          test -n "$ARBOARD_CRATE"
           rm -rf /tmp/arboard-ios
-          cp -R "$ARBOARD_DIR" /tmp/arboard-ios
+          mkdir -p /tmp/arboard-ios
+          tar -xzf "$ARBOARD_CRATE" -C /tmp/arboard-ios --strip-components=1
           sed -i '' 's/target_os = "emscripten"/target_os = "emscripten", target_os = "ios"/g' /tmp/arboard-ios/Cargo.toml
           cat << 'EOF' > /tmp/arboard-ios/src/lib.rs
           mod common;
