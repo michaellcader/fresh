@@ -16,10 +16,14 @@ jobs:
           rustup target add aarch64-apple-ios
 
           IPHONEOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CC_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang)"
+          CXX_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang++)"
+          AR_aarch64_apple_ios="$(xcrun --sdk iphoneos -f ar)"
+
           export IPHONEOS_DEPLOYMENT_TARGET=15.0
-          export CC_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang)"
-          export CXX_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang++)"
-          export AR_aarch64_apple_ios="$(xcrun --sdk iphoneos -f ar)"
+          export CC_aarch64_apple_ios
+          export CXX_aarch64_apple_ios
+          export AR_aarch64_apple_ios
           export CFLAGS_aarch64_apple_ios="-isysroot ${IPHONEOS_SDK} -miphoneos-version-min=15.0"
           export CXXFLAGS_aarch64_apple_ios="-isysroot ${IPHONEOS_SDK} -miphoneos-version-min=15.0"
 
