@@ -10,13 +10,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust (aarch64-apple-ios)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-
       - name: Build fresh (min-size, no plugins)
         run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios
+
           IPHONEOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           export IPHONEOS_DEPLOYMENT_TARGET=15.0
           export CC_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang)"
