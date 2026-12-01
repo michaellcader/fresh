@@ -1,0 +1,45 @@
+name: Build Fresh for iOS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust (aarch64-apple-ios)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Build fresh (min-size, no plugins)
+        run: |
+          IPHONEOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          export IPHONEOS_DEPLOYMENT_TARGET=15.0
+          export CC_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang)"
+          export CXX_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang++)"
+          export AR_aarch64_apple_ios="$(xcrun --sdk iphoneos -f ar)"
+          export CFLAGS_aarch64_apple_ios="-isysroot ${IPHONEOS_SDK} -miphoneos-version-min=15.0"
+          export CXXFLAGS_aarch64_apple_ios="-isysroot ${IPHONEOS_SDK} -miphoneos-version-min=15.0"
+
+          cargo build \
+            -p fresh-editor \
+            --bin fresh \
+            --profile min-size \
+            --no-default-features \
+            --features runtime \
+            --target aarch64-apple-ios
+
+      - name: Verify binary
+        run: |
+          file target/aarch64-apple-ios/min-size/fresh
+          ls -lh target/aarch64-apple-ios/min-size/fresh
+
+      - name: Upload iOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fresh-ios-arm64
+          path: target/aarch64-apple-ios/min-size/fresh
