@@ -10,12 +10,44 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Patch arboard for iOS
+      - name: Patch arboard and trash for iOS
         run: |
           cargo fetch --locked
           ARBOARD_CRATE=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/cache" -maxdepth 2 -type f -name 'arboard-*.crate' | head -n 1)
-          test -n "$ARBOARD_CRATE"
-          rm -rf /tmp/arboard-ios
+          TRASH_CRATE=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/cache" -maxdepth 2 -type f -name 'trash-*.crate' | head -n 1)
+          test -n "$ARBOARD_CRATE" && test -n "$TRASH_CRATE"
+
+          rm -rf /tmp/arboard-ios /tmp/trash-ios
+          mkdir -p /tmp/trash-ios
+          tar -xzf "$TRASH_CRATE" -C /tmp/trash-ios --strip-components=1
+
+          cat << 'EOF' >> /tmp/trash-ios/src/lib.rs
+
+          #[cfg(target_os = "ios")]
+          mod platform {
+              #[derive(Clone, Default, Debug)]
+              pub struct PlatformTrashContext;
+
+              impl PlatformTrashContext {
+                  pub const fn new() -> Self {
+                      Self
+                  }
+              }
+          }
+
+          #[cfg(target_os = "ios")]
+          impl TrashContext {
+              pub(crate) fn delete_all_canonicalized(
+                  &self,
+                  _full_paths: Vec<std::path::PathBuf>,
+              ) -> Result<(), Error> {
+                  Err(Error::Unknown {
+                      description: "Trash is not supported on iOS".to_string(),
+                  })
+              }
+          }
+          EOF
+
           python3 - "$ARBOARD_CRATE" << 'PYEOF'
           import pathlib, sys, tarfile, tomllib
 
@@ -36,13 +68,16 @@ jobs:
 
           root_toml = pathlib.Path("Cargo.toml")
           txt = root_toml.read_text(encoding="utf-8")
-          patch_line = 'arboard = { path = "/tmp/arboard-ios" }\n'
+          patch_lines = (
+              'arboard = { path = "/tmp/arboard-ios" }\n'
+              'trash = { path = "/tmp/trash-ios" }\n'
+          )
           if "[patch.crates-io]" in txt:
-              txt = txt.replace("[patch.crates-io]\n", f"[patch.crates-io]\n{patch_line}", 1)
+              txt = txt.replace("[patch.crates-io]\n", f"[patch.crates-io]\n{patch_lines}", 1)
           else:
-              txt += f"\n[patch.crates-io]\n{patch_line}"
+              txt += f"\n[patch.crates-io]\n{patch_lines}"
           root_toml.write_text(txt, encoding="utf-8")
-          print(f"Patched arboard {ver} -> /tmp/arboard-ios")
+          print(f"Patched arboard {ver} and trash")
           PYEOF
 
           cat << 'EOF' > /tmp/arboard-ios/src/lib.rs
@@ -205,9 +240,6 @@ jobs:
         run: |
           rustup show active-toolchain
           rustup target add aarch64-apple-ios
-
-          cargo tree -p fresh-editor --no-default-features --features runtime --target aarch64-apple-ios -i arboard || true
-          cargo tree -p fresh-editor --no-default-features --features runtime --target aarch64-apple-ios -i wayland-backend || true
 
           IPHONEOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           CC_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang)"
