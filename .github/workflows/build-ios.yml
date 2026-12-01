@@ -16,20 +16,94 @@ jobs:
           ARBOARD_CRATE=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/cache" -maxdepth 2 -type f -name 'arboard-*.crate' | head -n 1)
           test -n "$ARBOARD_CRATE"
           rm -rf /tmp/arboard-ios
-          mkdir -p /tmp/arboard-ios
-          tar -xzf "$ARBOARD_CRATE" -C /tmp/arboard-ios --strip-components=1
-          sed -i '' 's/target_os = "emscripten"/target_os = "emscripten", target_os = "ios"/g' /tmp/arboard-ios/Cargo.toml
-          cat << 'EOF' > /tmp/arboard-ios/src/lib.rs
-          mod common;
+          python3 - "$ARBOARD_CRATE" << 'PYEOF'
+          import pathlib, sys, tarfile, tomllib
 
+          crate_path = sys.argv[1]
+          with tarfile.open(crate_path, "r:gz") as tf:
+              member = next(m for m in tf.getmembers() if m.name.endswith("/Cargo.toml"))
+              data = tomllib.load(tf.extractfile(member))
+          ver = data["package"]["version"]
+
+          dst = pathlib.Path("/tmp/arboard-ios")
+          (dst / "src").mkdir(parents=True, exist_ok=True)
+          (dst / "Cargo.toml").write_text(
+              f'[package]\nname = "arboard"\nversion = "{ver}"\nedition = "2021"\n\n'
+              '[features]\ndefault = []\ncore-graphics = []\nimage-data = []\n'
+              'wayland-data-control = []\nwindows-sys = []\nwl-clipboard-rs = []\nimage = []\n',
+              encoding="utf-8",
+          )
+
+          root_toml = pathlib.Path("Cargo.toml")
+          txt = root_toml.read_text(encoding="utf-8")
+          patch_line = 'arboard = { path = "/tmp/arboard-ios" }\n'
+          if "[patch.crates-io]" in txt:
+              txt = txt.replace("[patch.crates-io]\n", f"[patch.crates-io]\n{patch_line}", 1)
+          else:
+              txt += f"\n[patch.crates-io]\n{patch_line}"
+          root_toml.write_text(txt, encoding="utf-8")
+          print(f"Patched arboard {ver} -> /tmp/arboard-ios")
+          PYEOF
+
+          cat << 'EOF' > /tmp/arboard-ios/src/lib.rs
           use std::borrow::Cow;
+          use std::fmt;
           use std::marker::PhantomData;
           use std::path::{Path, PathBuf};
 
-          pub use common::Error;
-          #[cfg(feature = "image-data")]
-          pub use common::ImageData;
+          #[non_exhaustive]
+          pub enum Error {
+              ContentNotAvailable,
+              ClipboardNotSupported,
+              ClipboardOccupied,
+              ConversionFailure,
+              Unknown { description: String },
+          }
 
+          impl fmt::Display for Error {
+              fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                  match self {
+                      Error::ContentNotAvailable => f.write_str("Content not available"),
+                      Error::ClipboardNotSupported => f.write_str("Clipboard not supported"),
+                      Error::ClipboardOccupied => f.write_str("Clipboard occupied"),
+                      Error::ConversionFailure => f.write_str("Conversion failure"),
+                      Error::Unknown { description } => write!(f, "Unknown error: {description}"),
+                  }
+              }
+          }
+
+          impl fmt::Debug for Error {
+              fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                  fmt::Display::fmt(self, f)
+              }
+          }
+
+          impl std::error::Error for Error {}
+
+          #[cfg(feature = "image-data")]
+          #[derive(Debug, Clone)]
+          pub struct ImageData<'a> {
+              pub width: usize,
+              pub height: usize,
+              pub bytes: Cow<'a, [u8]>,
+          }
+
+          #[cfg(feature = "image-data")]
+          impl<'a> ImageData<'a> {
+              pub fn into_owned_bytes(self) -> Cow<'static, [u8]> {
+                  Cow::Owned(self.bytes.into_owned())
+              }
+
+              pub fn to_owned_img(&self) -> ImageData<'static> {
+                  ImageData {
+                      width: self.width,
+                      height: self.height,
+                      bytes: Cow::Owned(self.bytes.as_ref().to_vec()),
+                  }
+              }
+          }
+
+          #[derive(Debug)]
           pub struct Clipboard;
 
           impl Clipboard {
@@ -132,6 +206,9 @@ jobs:
           rustup show active-toolchain
           rustup target add aarch64-apple-ios
 
+          cargo tree -p fresh-editor --no-default-features --features runtime --target aarch64-apple-ios -i arboard || true
+          cargo tree -p fresh-editor --no-default-features --features runtime --target aarch64-apple-ios -i wayland-backend || true
+
           IPHONEOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           CC_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang)"
           CXX_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang++)"
@@ -145,7 +222,6 @@ jobs:
           export CXXFLAGS_aarch64_apple_ios="-isysroot ${IPHONEOS_SDK} -miphoneos-version-min=15.0"
 
           cargo build \
-            --config 'patch.crates-io.arboard.path="/tmp/arboard-ios"' \
             -p fresh-editor \
             --bin fresh \
             --profile min-size \
